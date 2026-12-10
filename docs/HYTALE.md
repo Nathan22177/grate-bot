@@ -95,7 +95,9 @@ HYTALE_MANAGE_SCRIPT update
 
 The manager script is responsible for stopping the service if needed, running the updater, forwarding updater progress, and starting the service again after the update.
 
-The updater may require Hytale device authorization if its stored auth expires. When that happens, the bot reports the waiting state and sends the auth link if the updater printed one. The auth flow still needs to be completed by someone with access to the linked authorization page.
+With the bundled downloader, the manager checks the configured patchline using `-print-version` before stopping the game. If credentials are missing or Hytale rejects the saved grant, the update command ends with a private device link. Open the link, approve the downloader, then run `/grate hytale update` again. The first command only authorizes the downloader. The game stays online while the downloader waits. If the link expires, run the command again for a fresh link.
+
+The bundled update and version check share a lock in the Hytale directory. A command issued while authorization is pending reports that the downloader is busy. Custom update commands keep their own authorization and service-management behavior. The packaged recovery helper requires Python 3 and the Linux `flock` utility.
 
 ## Host Setup
 
@@ -138,5 +140,5 @@ Deployment and service setup details live in [../MAINTAINER_SETUP.md](../MAINTAI
 - If a script action fails with `sudo: a password is required`, configure passwordless sudo for the bot host user and verify it with `sudo -u BOT_USER sudo -n systemctl status hytale-server.service --no-pager`.
 - If a script action fails for another reason, check host sudoers, systemd permissions, journal access, and the script output shown in Discord.
 - If update reports success but clients get `QUIC handshake failed`, run `/grate hytale logs`, confirm the service stayed active, and verify UDP traffic is allowed for port `5520` or the custom Hytale bind port.
-- If update waits for auth, complete the Hytale downloader authorization flow on the host.
+- When an update returns a device link, authorize in your browser and run the update command again.
 - If output is trimmed, use host access for deeper investigation.

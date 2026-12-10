@@ -430,6 +430,9 @@ if [[ "$SKIP_HYTALE_SCRIPT_CONFIG" != "1" ]]; then
     log "Setting HYTALE_CHECK_UPDATE_COMMAND to the migrated repo updater"
     upsert_env_file_shell_value HYTALE_CHECK_UPDATE_COMMAND "$HYTALE_DOWNLOADER_UPDATE_SCRIPT check-update"
   fi
+  # Older deployments keep the bundled command in the server's Git checkout
+  # while running the management wrapper from the installed release.
+  upsert_env_file_value HYTALE_REPO_DOWNLOADER_SCRIPT "$PWD/deploy/hytale-downloader-update.sh"
   if ! env_file_simple_value HYTALE_UPDATE_COMMAND >/dev/null; then
     log "Setting HYTALE_UPDATE_COMMAND to the migrated repo updater"
     upsert_env_file_shell_value HYTALE_UPDATE_COMMAND "$HYTALE_DOWNLOADER_UPDATE_SCRIPT update"
