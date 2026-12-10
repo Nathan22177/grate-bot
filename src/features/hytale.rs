@@ -739,7 +739,11 @@ async fn handle_script_line(
 
     if let Some(progress) = parse_progress_line(trimmed) {
         let key = progress_key(&progress);
-        if state.latest_progress_key.as_deref() != Some(key.as_str()) {
+        // The built-in authorization link is the final private response.
+        let final_auth_link = progress.source == "hytale-manage"
+            && progress.stage == "auth"
+            && progress.status == "waiting";
+        if !final_auth_link && state.latest_progress_key.as_deref() != Some(key.as_str()) {
             send_ephemeral_best_effort(ctx, format_progress_message(action, &progress)).await;
             state.latest_progress_key = Some(key);
         }
@@ -807,6 +811,9 @@ fn extract_first_url(line: &str) -> Option<String> {
 }
 
 fn extract_auth_url(line: &str, auth_context: bool) -> Option<String> {
+    if line.contains("oauth2:") {
+        return None;
+    }
     let url = extract_first_url(line)?;
 
     if is_downloader_bundle_url(&url) || (!auth_context && !line_mentions_auth(line)) {
@@ -817,7 +824,7 @@ fn extract_auth_url(line: &str, auth_context: bool) -> Option<String> {
 }
 
 fn line_mentions_auth(line: &str) -> bool {
-    line.to_ascii_lowercase().contains("auth")
+    !line.contains("oauth2:") && line.to_ascii_lowercase().contains("auth")
 }
 
 fn progress_waits_for_auth_url(progress: &HytaleProgress) -> bool {
@@ -1123,7 +1130,7 @@ fn hytale_help_text(topic: HytaleHelpTopicChoice) -> &'static str {
             "Typical Hytale operations flow:\n1. Run `/grate hytale status` to see whether the service is active or failed.\n2. If players report issues, run `/grate hytale logs` and scan recent output.\n3. Use `/grate hytale start` only when the server is stopped.\n4. Use `/grate hytale restart` when the server is wedged and logs/status suggest a restart is appropriate.\n5. Use `/grate hytale stop` when intentionally taking the server offline.\n6. Use `/grate hytale check-update` to see whether a new server build is available.\n7. Use `/grate hytale update` when applying a new server build.\n8. Re-check `/grate hytale status` after start, stop, restart, or update."
         }
         HytaleHelpTopicChoice::Troubleshooting => {
-            "Hytale troubleshooting:\nIf commands say controls are not set up, the bot owner needs to set `HYTALE_MANAGER_ROLE_ID`.\nIf you lack permission for a manager-only command, ask for the configured Hytale manager role.\nIf a command fails to start, check `HYTALE_MANAGE_SCRIPT` and make sure the script exists and is executable by the bot user.\nIf a script action fails, check host sudoers, systemd permissions, journal access, and the script output shown in Discord.\nIf update waits for auth, complete the Hytale downloader authorization flow on the host.\nIf output is trimmed, use host access for deeper investigation; Discord replies intentionally cap long command output."
+            "Hytale troubleshooting:\nIf commands say controls are not set up, the bot owner needs to set `HYTALE_MANAGER_ROLE_ID`.\nIf you lack permission for a manager-only command, ask for the configured Hytale manager role.\nIf a command fails to start, check `HYTALE_MANAGE_SCRIPT` and make sure the script exists and is executable by the bot user.\nIf a script action fails, check host sudoers, systemd permissions, journal access, and the script output shown in Discord.\nIf an update requests authorization, open the private device link, approve it, then run `/grate hytale update` again.\nIf output is trimmed, use host access for deeper investigation; Discord replies intentionally cap long command output."
         }
     }
 }
@@ -1404,11 +1411,22 @@ mod tests {
             extract_auth_url("<https://example.com/device>,", true),
             Some("https://example.com/device".to_owned())
         );
+        assert_eq!(
+            extract_auth_url("Authorization required: https://example.com/device", false),
+            Some("https://example.com/device".to_owned())
+        );
         assert_eq!(extract_auth_url("waiting for auth", false), None);
     }
 
     #[test]
     fn ignores_non_auth_downloader_urls() {
+        assert_eq!(
+            extract_auth_url(
+                r#"Get "https://account-data.hytale.com/game-assets/version/release.json": oauth2: "invalid_grant""#,
+                false
+            ),
+            None
+        );
         assert_eq!(
             extract_auth_url(
                 "Downloading https://downloader.hytale.com/hytale-downloader.zip",

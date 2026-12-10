@@ -214,8 +214,8 @@ run_downloader() {
     sleep 2
   done
 
-  if ! wait "$download_pid"; then
-    exit_code=$?
+  wait "$download_pid" || exit_code=$?
+  if (( exit_code != 0 )); then
     rm -f "$download_log"
     if (( exit_code == 124 )); then
       fail "downloader timed out after ${DOWNLOAD_TIMEOUT_SECONDS}s"
@@ -397,8 +397,10 @@ update() {
   : >"$LAST_STAGE_FILE"
 
   report_stage init running "preparing updater runtime on $(uname -m)"
-  ensure_downloader_runtime
-  download_downloader
+  if [[ "${HYTALE_DOWNLOADER_PREPARED:-0}" != 1 ]]; then
+    ensure_downloader_runtime
+    download_downloader
+  fi
   backup_existing_install
   run_downloader
   extract_latest_zip
@@ -412,6 +414,11 @@ main() {
   trap on_error EXIT
 
   case "${1:-update}" in
+    prepare-downloader)
+      mkdir -p "$HTYALE_DIR"
+      ensure_downloader_runtime
+      download_downloader
+      ;;
     check-update)
       check_update
       ;;

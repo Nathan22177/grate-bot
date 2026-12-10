@@ -40,6 +40,9 @@ jobs:
           sha="$(git rev-parse --short HEAD)"
           echo "tag=v${version}-${sha}" >> "${GITHUB_OUTPUT}"
 
+      - name: Test Hytale downloader recovery
+        run: python3 tests/hytale_auth_recovery.py
+
       - name: Check formatting
         run: cargo fmt --check
 

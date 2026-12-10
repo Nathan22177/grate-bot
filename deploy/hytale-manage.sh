@@ -90,7 +90,35 @@ wait_for_service_ready() {
   return 1
 }
 
+# Only the bundled downloader supports this authorization protocol. A host can
+# still point the wrapper at any other update command.
+uses_bundled_downloader() {
+  local command="$1" action="$2"
+  [[ "$HYTALE_UPDATE_SCRIPT" -ef "$script_dir/hytale-update.sh" ]] &&
+    { [[ "$command" == "$script_dir/hytale-downloader-update.sh $action" ]] ||
+      [[ -n "${HYTALE_REPO_DOWNLOADER_SCRIPT:-}" && "$command" == "$HYTALE_REPO_DOWNLOADER_SCRIPT $action" ]]; }
+}
+
 action="${1:-}"
+bundled=0
+case "$action" in
+  update) uses_bundled_downloader "${HYTALE_UPDATE_COMMAND:-}" update && bundled=1 ;;
+  check-update) uses_bundled_downloader "${HYTALE_CHECK_UPDATE_COMMAND:-}" check-update && bundled=1 ;;
+esac
+if [[ "$bundled" == 1 ]]; then
+  mkdir -p "$HYTALE_DIR/.bot-status"
+  exec 9>>"$HYTALE_DIR/.bot-status/downloader.lock"
+  if flock -n -E 75 9; then
+    :
+  elif [[ $? == 75 ]]; then
+    # The version-only worker inherits this lock until credentials are saved.
+    progress "$action" waiting "Another downloader operation is in progress. If authorizing, finish sign-in and try again."
+    exit 0
+  else
+    progress "$action" failed "Could not lock the downloader."
+    exit 1
+  fi
+fi
 
 case "$action" in
   status)
@@ -122,6 +150,24 @@ case "$action" in
     ;;
   update)
     need_update_script update
+    if [[ "$bundled" == 1 ]]; then
+      run_with_timeout "$DOWNLOAD_TIMEOUT_SECONDS" "$script_dir/hytale-downloader-update.sh" prepare-downloader
+      # Read exactly one line. The worker can finish collecting approval after
+      # this command returns without holding the bot's stdout or stderr open.
+      result=""
+      IFS= read -r result < <(exec env HYTALE_DIR="$HYTALE_DIR" python3 "$script_dir/hytale-downloader-auth.py" </dev/null 2>/dev/null) || true
+      case "$result" in
+        ready) export HYTALE_DOWNLOADER_PREPARED=1 ;;
+        https://*)
+          progress auth waiting "Authorize the Hytale downloader at $result then run /grate hytale update again."
+          exit 0
+          ;;
+        *)
+          progress auth failed "${result:-Could not check downloader credentials.}"
+          exit 1
+          ;;
+      esac
+    fi
     was_active=0
     if systemctl is-active --quiet "$SERVICE_NAME"; then
       was_active=1
